@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Redraws its content with the take's position: a few times a second while it plays, and
-/// whenever it pauses, moves or ends otherwise.
+/// whenever it pauses, moves or ends otherwise. Not for views that come and go as the sheet changes
+/// height, such as the slim coach: see `TakeStatusText`.
 struct TakeTimeline<Content: View>: View {
     /// How often the time and progress move while the take plays.
     static var tick: Double { 0.25 }
@@ -13,6 +14,28 @@ struct TakeTimeline<Content: View>: View {
         TimelineView(.animation(minimumInterval: Self.tick, paused: !recorder.take.isPlaying)) { _ in
             content(recorder.takePosition)
         }
+    }
+}
+
+/// Where the take stands, in one line that never redraws on a timeline: while the take plays, the
+/// clock counts on its own. The slim coach appears and disappears as the sheet changes height, and a
+/// timeline view arriving mid-change makes the sheet snap back to its old height while the selection
+/// keeps the new one, so it takes this rather than `TakeTimeline`.
+struct TakeStatusText: View {
+    let recorder: RecitationRecordingController
+    let playingPrefix: String
+
+    var body: some View {
+        let take = recorder.take
+        Group {
+            if take.isPlaying {
+                let start = Date.now.addingTimeInterval(-recorder.takePosition)
+                Text("\(playingPrefix) · \(Text(timerInterval: start...Date.distantFuture, countsDown: false)) / \(TakeTime.label(take.duration))")
+            } else {
+                Text(TakeTime.summary(take, position: take.position, duration: take.duration, playingPrefix: playingPrefix))
+            }
+        }
+        .monospacedDigit()
     }
 }
 

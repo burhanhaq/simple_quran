@@ -595,12 +595,7 @@ private struct FocusCoach: View {
     @ViewBuilder
     private var slimDetail: some View {
         if focus.step == .recite, model.isHearingTake {
-            let recorder = environment.recorder
-            TakeTimeline(recorder: recorder) { position in
-                Text(TakeTime.summary(recorder.take, position: position, duration: recorder.take.duration,
-                                      playingPrefix: String(localized: "Playing")))
-                    .monospacedDigit()
-            }
+            TakeStatusText(recorder: environment.recorder, playingPrefix: String(localized: "Playing"))
         } else {
             Text(reference)
         }
