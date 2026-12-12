@@ -340,8 +340,12 @@ final class AppEnvironment {
         self.reviewPrompt = reviewPrompt
         selectedTab = settings.startTab
         playback.configure(catalog: quran, allowStreaming: settings.streamWhenMissing)
+        // One voice at a time: the reciter and the user's take each pause the other.
         playback.onWillStartAudio = { [weak recorder] in
-            recorder?.cancelComparisonPlayback()
+            recorder?.yieldToReciter()
+        }
+        recorder.onWillPlayTake = { [weak playback] in
+            playback?.pause()
         }
         playback.onPositionChanged = { [weak playback, weak store, weak settings] ayah in
             if let active = playback?.activeSet {
@@ -413,7 +417,19 @@ final class AppEnvironment {
         route = .session(SessionRoute(range: first, kind: .review, reviewQueue: Array(passages.dropFirst())))
     }
 
+    /// What the mini player shows, or nil when nothing is playing or paused.
+    var miniPlayerSubject: MiniPlayerSubject? {
+        .current(takeInFront: recorder.isTakeInFront, reciterAyah: playback.snapshot.currentGlobalAyah)
+    }
+
     func reopenPlayer() {
+        // The take goes back to the Recite step it was played from, with the text in view.
+        if miniPlayerSubject == .take, let session = lastSession, let active = playback.activeSet {
+            route = .session(SessionRoute(range: session.range, kind: session.kind, planID: session.planID, scope: session.scope,
+                                          reviewQueue: session.reviewQueue, savedPractice: active, resumePlayback: true,
+                                          step: .recite))
+            return
+        }
         guard let ayah = playback.snapshot.currentGlobalAyah,
               let verse = quran.verse(globalAyah: ayah) else { return }
         if let active = playback.activeSet, let session = lastSession {
@@ -438,6 +454,18 @@ final class AppEnvironment {
         return try store.createSet(title: title, passages: [range], settings: settings.memorizePlayback)
     }
 
+}
+
+/// What the mini player shows and controls: the user's take from when they play it back until the
+/// reciter starts or the take is put away, otherwise the reciter's passage.
+enum MiniPlayerSubject: Equatable {
+    case take
+    case reciter
+
+    static func current(takeInFront: Bool, reciterAyah: Int?) -> MiniPlayerSubject? {
+        if takeInFront { return .take }
+        return reciterAyah == nil ? nil : .reciter
+    }
 }
 
 enum AppTab: String, Hashable, CaseIterable {

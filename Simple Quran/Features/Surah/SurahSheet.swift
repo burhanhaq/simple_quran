@@ -531,7 +531,7 @@ private struct FocusCoach: View {
             Button { model.expandCoach() } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(label).font(.caption2.weight(.semibold)).tracking(1.4).foregroundStyle(Color.bronze)
-                    Text(reference).font(.subheadline.weight(.medium)).lineLimit(1)
+                    slimDetail.font(.subheadline.weight(.medium)).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
@@ -591,6 +591,28 @@ private struct FocusCoach: View {
 
     private var reference: String { LearningPassage.referenceLabel(focus.range, catalog: environment.quran) }
 
+    /// The passage, or where the take stands while the user hears it back.
+    @ViewBuilder
+    private var slimDetail: some View {
+        if focus.step == .recite, model.isHearingTake {
+            let recorder = environment.recorder
+            TakeTimeline(recorder: recorder) { position in
+                Text(TakeTime.summary(recorder.take, position: position, duration: recorder.take.duration,
+                                      playingPrefix: String(localized: "Playing")))
+                    .monospacedDigit()
+            }
+        } else {
+            Text(reference)
+        }
+    }
+
+    /// Reciting, once there's a take, the prompt follows hearing it back.
+    private var prompt: String {
+        let recorder = environment.recorder
+        guard focus.step == .recite, recorder.hasRecording, !model.recordingBusy else { return focus.step.prompt }
+        return recorder.take.status.recitePrompt
+    }
+
     private var label: String {
         if focus.kind == .review {
             let total = focus.reviewsDone + 1 + focus.queue.count
@@ -606,7 +628,7 @@ private struct FocusCoach: View {
     /// What the step asks, with the ayahs marked so far. Checking, it says how to mark one.
     private var promptRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(focus.step.prompt).foregroundStyle(Color.secondaryWarm)
+            Text(prompt).foregroundStyle(Color.secondaryWarm)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if focus.step == .check || !focus.slipped.isEmpty {
@@ -765,48 +787,52 @@ private struct FocusCoach: View {
 }
 
 /// Record yourself reciting, then hear it back. Starting turns the mic into a stop button with
-/// a short animation; recording shows a pulsing dot and a running timer. The slim coach keeps only
-/// the timer and the button; hearing it back and deleting wait for the whole coach.
+/// a short animation; recording shows a pulsing dot and a running timer. Once there's a take,
+/// hearing it back leads: play and pause, where it is, back a few seconds, and recording again
+/// beside it. The slim coach keeps only the buttons.
 private struct RecitationBar: View {
     @Environment(AppEnvironment.self) private var environment
     let model: SurahScreenModel
     var isSlim = false
 
     private var recorder: RecitationRecordingController { environment.recorder }
-    private var isActive: Bool { recorder.phase == .starting || recorder.phase == .recording }
-    private var buttonSize: CGFloat { isSlim ? 48 : 56 }
+    private var isRecording: Bool { recorder.phase == .starting || recorder.phase == .recording }
+    private var showsTake: Bool { !isRecording && recorder.phase != .finishing && recorder.hasRecording }
 
     var body: some View {
+        Group {
+            if showsTake { takeControls } else { recordControls }
+        }
+        .animation(.spring(duration: 0.4), value: recorder.phase)
+        .animation(.snappy, value: recorder.take.status)
+    }
+
+    // MARK: Recording
+
+    private var recordControls: some View {
         HStack(spacing: 14) {
             if isSlim {
                 if recorder.phase == .recording { recordingTimer }
                 recordButton
             } else {
                 recordButton
-                status
+                recordStatus
                 Spacer(minLength: 0)
-                if !isActive, recorder.hasRecording, recorder.phase != .finishing {
-                    Button { recorder.deleteLatest() } label: {
-                        Image(systemName: "trash").font(.body).frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain).foregroundStyle(Color.secondaryWarm)
-                    .accessibilityLabel("Delete recording").accessibilityIdentifier("session.deleteRecording")
-                }
             }
         }
-        .animation(.spring(duration: 0.4), value: recorder.phase)
     }
 
     private var recordButton: some View {
-        Button { model.toggleRecording() } label: {
+        let size: CGFloat = isSlim ? 48 : 56
+        return Button { model.toggleRecording() } label: {
             ZStack {
-                Circle().fill(isActive ? Color.dangerWarm : Color.appCollectedFill)
-                Image(systemName: isActive ? "stop.fill" : "mic.fill")
+                Circle().fill(isRecording ? Color.dangerWarm : Color.appCollectedFill)
+                Image(systemName: isRecording ? "stop.fill" : "mic.fill")
                     .font(.title2)
-                    .foregroundStyle(isActive ? Color.white : Color.bronze)
+                    .foregroundStyle(isRecording ? Color.white : Color.bronze)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .frame(width: buttonSize, height: buttonSize)
+            .frame(width: size, height: size)
             .scaleEffect(recorder.phase == .starting ? 1.12 : 1)
             .overlay {
                 if recorder.phase == .starting {
@@ -818,12 +844,12 @@ private struct RecitationBar: View {
         }
         .buttonStyle(.plain)
         .disabled(recorder.phase == .finishing)
-        .accessibilityLabel(isActive ? "Stop recording" : "Record myself")
+        .accessibilityLabel(isRecording ? "Stop recording" : "Record myself")
         .accessibilityIdentifier("session.record")
     }
 
     @ViewBuilder
-    private var status: some View {
+    private var recordStatus: some View {
         switch recorder.phase {
         case .starting:
             Text("Starting…").font(.subheadline.weight(.medium)).foregroundStyle(Color.dangerWarm)
@@ -837,29 +863,9 @@ private struct RecitationBar: View {
         case .finishing:
             ProgressView()
         case .idle, .comparing:
-            if recorder.hasRecording {
-                Button { model.toggleRecordingPlayback() } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: recorder.isPlayingComparison ? "pause.fill" : "play.fill")
-                            .contentTransition(.symbolEffect(.replace))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Your recitation").font(.subheadline.weight(.semibold))
-                            if let duration = recorder.latestDuration {
-                                Text(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)))
-                                    .font(.caption).monospacedDigit().foregroundStyle(Color.secondaryWarm)
-                            }
-                        }
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).foregroundStyle(Color.bronze)
-                .accessibilityLabel(recorder.isPlayingComparison ? "Stop your recitation" : "Play your recitation")
-                .accessibilityIdentifier("session.playRecording")
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Record yourself").font(.subheadline.weight(.semibold))
-                    Text("Optional. Play it back to check.").font(.caption).foregroundStyle(Color.secondaryWarm)
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Record yourself").font(.subheadline.weight(.semibold))
+                Text("Optional. Play it back to check.").font(.caption).foregroundStyle(Color.secondaryWarm)
             }
         }
     }
@@ -872,6 +878,99 @@ private struct RecitationBar: View {
                 Text(timerInterval: start...Date.distantFuture, countsDown: false)
                     .font(.subheadline.weight(.semibold)).monospacedDigit()
             }
+        }
+    }
+
+    // MARK: Hearing the take back
+
+    private var takeControls: some View {
+        HStack(spacing: isSlim ? 6 : 12) {
+            if isSlim {
+                if recorder.take.isActive { TakeBackButton(recorder: recorder) } else { recordAgainButton }
+                TakePlayButton(recorder: recorder)
+            } else {
+                TakePlayButton(recorder: recorder)
+                TakeProgressView(recorder: recorder)
+                HStack(spacing: 4) {
+                    // Back while it's in hand; deleting waits until it isn't playing or paused.
+                    switch recorder.take.status {
+                    case .playing, .paused: TakeBackButton(recorder: recorder)
+                    case .idle, .finished: deleteButton
+                    }
+                    recordAgainButton
+                }
+            }
+        }
+    }
+
+    private var recordAgainButton: some View {
+        Button { model.toggleRecording() } label: {
+            Image(systemName: "mic.fill")
+                .font(.body)
+                .foregroundStyle(Color.bronze)
+                .frame(width: 44, height: 44)
+                .background(Color.appCollectedFill, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Record again")
+        .accessibilityIdentifier("session.record")
+    }
+
+    private var deleteButton: some View {
+        Button { recorder.deleteLatest() } label: {
+            Image(systemName: "trash").font(.body).frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain).foregroundStyle(Color.secondaryWarm)
+        .accessibilityLabel("Delete recording").accessibilityIdentifier("session.deleteRecording")
+    }
+}
+
+/// Where the take is, and a scrubber to move through it once it has played. Before that, its length.
+private struct TakeProgressView: View {
+    let recorder: RecitationRecordingController
+    /// Held while the user drags, so the timeline doesn't pull the thumb back.
+    @State private var scrubbing: TimeInterval?
+
+    private var duration: TimeInterval { recorder.take.duration > 0 ? recorder.take.duration : recorder.latestDuration ?? 0 }
+
+    var body: some View {
+        TakeTimeline(recorder: recorder) { position in
+            let shown = scrubbing ?? position
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.bronze).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if recorder.take.isActive {
+                        Text(TakeTime.progress(shown, of: duration))
+                            .font(.caption).monospacedDigit().foregroundStyle(Color.secondaryWarm)
+                            .accessibilityHidden(true)
+                    }
+                }
+                if recorder.take.isActive {
+                    Slider(value: Binding(get: { shown }, set: { scrubbing = $0 }), in: 0...max(duration, 0.1)) { editing in
+                        guard !editing, let scrubbing else { return }
+                        recorder.seekTake(to: scrubbing)
+                        self.scrubbing = nil
+                    }
+                    .tint(Color.gold)
+                    .controlSize(.mini)
+                    .accessibilityLabel("Position in your recitation")
+                    .accessibilityValue(TakeTime.progress(shown, of: duration))
+                    .accessibilityIdentifier("session.recordingPosition")
+                } else {
+                    Text(TakeTime.summary(recorder.take, position: position, duration: duration, playingPrefix: ""))
+                        .font(.caption).monospacedDigit().foregroundStyle(Color.secondaryWarm)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var title: String {
+        switch recorder.take.status {
+        case .idle, .playing: String(localized: "Your recitation")
+        case .paused: String(localized: "Paused")
+        case .finished: String(localized: "Finished")
         }
     }
 }

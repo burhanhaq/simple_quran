@@ -26,7 +26,7 @@ The app has two tabs.
 
 **Listening** works everywhere, with lock screen and background playback and a mini player across tabs. There are six reciters, and Mahmoud Khalil Al-Husary is the default. The reciter list is bundled in `Resources/Audio/reciters.json`. The same file can later be published remotely (`RemoteCatalog.url`) to change reciters without an app update. Audio streams from cdn.islamic.network, and is kept for offline listening as it plays unless you turn that off.
 
-**Recording** saves your recitation of a passage on the device so you can play it back beside the reciter.
+**Recording** saves your recitation of a passage on the device so you can play it back beside the reciter. Once you play it back, the Arabic stays in view, paused too, so you can stop on a slip and mark it; play carries on from where it paused. It keeps playing in the mini player when you close the screen, and the reciter and your recording pause each other.
 
 **Settings** covers the start tab, appearance, reading layout, translation, reciter, download preferences, piece size, repeats, the revision cycle, and removing downloads or recordings. It also links to Privacy, Acknowledgements, support, and the website.
 

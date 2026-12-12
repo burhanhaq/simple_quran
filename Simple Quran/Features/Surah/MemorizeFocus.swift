@@ -130,7 +130,7 @@ struct MemorizeFocus {
         planID = route.planID
         scope = route.scope
         queue = route.reviewQueue
-        step = .first(for: route.kind)
+        step = route.step ?? .first(for: route.kind)
         practice = route.savedPractice
     }
 

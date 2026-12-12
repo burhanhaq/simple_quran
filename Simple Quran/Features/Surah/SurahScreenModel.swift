@@ -352,6 +352,8 @@ final class SurahScreenModel {
         switch opening {
         case .reader(let reader):
             selectedAyah = reader.destination.scrollToAyah ?? ranges.first?.startGlobalAyah
+            // A reader is for reading: the user's take waits, paused, in the mini player.
+            environment.recorder.pauseTake()
             if reader.resumePlayback {
                 readingRanges = playback.passageRanges
                 readingName = playback.snapshot.setTitle
@@ -365,7 +367,7 @@ final class SurahScreenModel {
             if session.resumePlayback, let active = playback.activeSet {
                 focus?.practice = active
                 selectedAyah = playback.snapshot.currentGlobalAyah
-                environment.recorder.selectCollection(active.id)
+                environment.recorder.selectCollection(active.id, title: active.title)
                 environment.lastSession = session
             } else if let saved = session.savedPractice {
                 activate(saved, resume: true)
@@ -531,12 +533,15 @@ final class SurahScreenModel {
         withAnimation(.snappy) { detent = coachDetent }
     }
 
-    /// The text in view hides while reciting, except while the user hears their recording back,
-    /// so they can follow it and mark where they slipped.
+    /// The text in view hides while reciting, except once the user hears their take back: playing,
+    /// paused or finished, so they can follow it, stop on a slip and mark it.
     var hiddenAyahs: Set<Int> {
-        guard let focus, !holdsText, !environment.recorder.isPlayingComparison else { return [] }
+        guard let focus, !holdsText, !isHearingTake else { return [] }
         return focus.hiddenAyahs
     }
+
+    /// From the take's first play until it's put away by recording again or moving on.
+    var isHearingTake: Bool { focus != nil && environment.recorder.take.isActive }
 
     /// Keeps the text in view while the sheet changes, then hides it as its own step.
     private func holdTextWhileSheetSettles() {
@@ -549,8 +554,9 @@ final class SurahScreenModel {
     }
 
     /// Moving between steps keeps the marks; only moving to another piece clears them.
-    /// The reciter is for listening, so it pauses once the user recites. Checking needs the
-    /// answers in view, so it brings back the whole coach.
+    /// The reciter is for listening, so it pauses once the user recites. The take belongs to one
+    /// attempt, so any other step puts it away and reciting again hides the text. Checking needs
+    /// the answers in view, so it brings back the whole coach.
     func setStep(_ step: CoachStep) {
         guard focus != nil, focus?.step != step else { return }
         withAnimation(.snappy) {
@@ -558,7 +564,8 @@ final class SurahScreenModel {
             focus?.go(to: step)
         }
         focus?.engaged = true
-        if step == .listen { environment.recorder.cancelComparisonPlayback() } else { playback.pause() }
+        environment.recorder.endTake()
+        if step != .listen { playback.pause() }
     }
 
     func answer(_ choice: CheckAnswer) {
@@ -614,7 +621,7 @@ final class SurahScreenModel {
         guard let focus else { return }
         commit(index: index)
         environment.recorder.stopRecording()
-        environment.recorder.cancelComparisonPlayback()
+        environment.recorder.endTake()
         playback.stop()
         environment.lastSession = nil
         withAnimation(.snappy) {
@@ -641,7 +648,6 @@ final class SurahScreenModel {
     func leaveForNeighbor() {
         savePosition()
         undo = nil
-        environment.recorder.cancelComparisonPlayback()
         if ownsPlayback { playback.stop() }
     }
 
@@ -681,7 +687,7 @@ final class SurahScreenModel {
         guard let focus else { return }
         showInText(focus.range)
         selectedAyah = playback.snapshot.currentGlobalAyah.flatMap { focus.range.contains($0) ? $0 : nil } ?? focus.range.startGlobalAyah
-        environment.recorder.selectCollection(set.id)
+        environment.recorder.selectCollection(set.id, title: set.title)
         environment.lastSession = focus.route
         if focus.kind == .learn { environment.settings.remember(focus.range, targetID: focus.planID) }
     }
@@ -726,15 +732,6 @@ final class SurahScreenModel {
         playback.pause()
         focus?.engaged = true
         Task { await environment.recorder.startRecording(collectionID: practice.id) }
-    }
-
-    func toggleRecordingPlayback() {
-        if environment.recorder.isPlayingComparison { environment.recorder.cancelComparisonPlayback(); return }
-        playback.pause()
-        Task {
-            do { try await environment.recorder.playRecording() }
-            catch is CancellationError {} catch { errorMessage = .from(.recordingFailed) }
-        }
     }
 
     /// Changes to a passage become the memorize preference, so the next piece plays the same way.

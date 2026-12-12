@@ -38,4 +38,6 @@ struct SessionRoute: Identifiable {
     var reviewQueue: [VerseRange] = []
     var savedPractice: PracticeSet? = nil
     var resumePlayback = false
+    /// The coach step to open on; nil opens on the kind's first step.
+    var step: CoachStep? = nil
 }

@@ -93,10 +93,10 @@ struct SurahScreen: View {
                     showsTranslationNote = false
                 }
             }
+            // The take carries on in the mini player, as the reciter does.
             .onDisappear {
                 model.savePosition()
                 environment.recorder.stopRecording()
-                environment.recorder.cancelComparisonPlayback()
             }
             .onChange(of: environment.playback.snapshot.currentGlobalAyah) { _, ayah in model.playbackMoved(to: ayah) }
             .task(id: AudioCheck(ayahIDs: model.passage.ayahIDs, readyJobs: readyJobCount)) { refreshAudioDownloaded() }
